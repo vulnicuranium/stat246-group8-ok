@@ -1,0 +1,85 @@
+---
+title: "01 Clean: Opportunity Knocks"
+output: html_notebook
+---
+
+```{r setup, include=FALSE}
+# Run all chunks from the repo root so data/... paths work
+# (by default an Rmd runs from its own folder, R/).
+knitr::opts_knit$set(root.dir = normalizePath(".."))
+```
+
+## load data
+
+```{r load}
+getwd()
+raw <- read.csv(file = "data/raw/OKgradesUpdate_Feb5_2010_anonymized.csv",
+                header = TRUE,
+                na.strings = c("", "NA", "."))
+guide <- read.csv(file = "data/opportunity_knocks_variable_guide.csv",
+                  header = TRUE)
+```
+
+## first look
+
+```{r look}
+head(raw)
+dim(raw)
+summary(raw)
+```
+
+## create an ID and check duplicates
+
+The raw file has no `id` column so we want to make one to distinguish the students.
+Make one from the row number.
+
+```{r id}
+raw$id <- seq_len(nrow(raw))
+stopifnot(nrow(raw) == 1271, !anyDuplicated(raw))   # all 1,271 rows are distinct
+```
+
+## keep the columns essential for analysis
+
+Pre-treatment covariates X_i only; post-treatment variables (engagement, dropout) are never adjusted for.
+
+```{r keep}
+design_vars    <- c("id", "T", "s_group", "s_quartile", "s_group_quart")
+outcome_vars   <- c("gpa2008", "gpa2009", "gradeover702008", "gradeover702009")
+attrition_vars <- c("dropout2008", "dropout2009")   # post-treatment: only for missingness work, never a covariate
+parent_ed      <- c("s_mothergraddegree", "s_mothercolldegree", "s_motherhsdegree", "s_mothereducmiss",
+                    "s_fathergraddegree", "s_fathercolldegree", "s_fatherhsdegree", "s_fathereducmiss")
+covariates     <- c("s_hsgrade3", "s_age", "s_male", "s_first_year", "s_mtongue_english",
+                    parent_ed, "s_test1correct", "s_test2correct", "s_gpapreviousyear")
+
+keep <- c(design_vars, outcome_vars, attrition_vars, covariates)
+stopifnot(all(keep %in% names(raw)))   # fails loudly if a name is wrong
+
+ok <- raw[, keep]
+```
+
+## fix types
+
+```{r types}
+ok$T             <- as.integer(ok$T)
+ok$s_quartile    <- as.integer(ok$s_quartile)
+ok$s_group       <- factor(ok$s_group, levels = c("F_1", "F_0", "M_1", "M_0"))
+ok$s_group_quart <- factor(ok$s_group_quart)
+```
+
+## sanity checks
+
+Expected: 1271 x 27; 871 control / 400 treated; 25 treated in every stratum; missing gpa2008 = 68, gpa2009 = 168, s_gpapreviousyear = 696, everything else 0.
+
+```{r checks}
+dim(ok)
+table(ok$T)
+table(ok$s_group_quart, ok$T)
+colSums(is.na(ok))
+```
+
+## save
+
+```{r save}
+dir.create("data/clean", recursive = TRUE, showWarnings = FALSE)
+saveRDS(ok, "data/clean/ok_clean.rds")
+```

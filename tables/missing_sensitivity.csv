@@ -1,0 +1,13 @@
+"id","label","method","estimate","lower","upper"
+"E1","GPA, 2008-09","Complete case",0.017,-0.067,0.102
+"E1","GPA, 2008-09","IPW (MAR)",0.019,-0.066,0.103
+"E1","GPA, 2008-09","Lee bounds",NA,-0.021,0.069
+"E2","Courses 70+, 2008-09","Complete case",0.228,-0.093,0.549
+"E2","Courses 70+, 2008-09","IPW (MAR)",0.229,-0.09,0.548
+"E2","Courses 70+, 2008-09","Lee bounds",NA,0.093,0.392
+"E3","GPA, fall 2009","Complete case",0.04,-0.055,0.136
+"E3","GPA, fall 2009","IPW (MAR)",0.036,-0.061,0.133
+"E3","GPA, fall 2009","Lee bounds",NA,-0.018,0.113
+"E4","Courses 70+, fall 2009","Complete case",0.134,-0.052,0.32
+"E4","Courses 70+, fall 2009","IPW (MAR)",0.128,-0.047,0.303
+"E4","Courses 70+, fall 2009","Lee bounds",NA,0.045,0.268

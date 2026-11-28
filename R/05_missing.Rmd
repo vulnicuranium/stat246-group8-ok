@@ -1,0 +1,179 @@
+---
+title: "05 Missing outcomes: attrition check, IPW (MAR), Lee bounds"
+output: html_notebook
+---
+
+```{r setup, include=FALSE}
+knitr::opts_knit$set(root.dir = normalizePath(".."))
+```
+
+## Why this step
+
+GPA is missing for 68 students in 2008-09 and 168 in fall 2009 (149 of them dropped out, so GPA is undefined).
+03 and 04 used complete cases, which conditions on R_i = 1 (outcome observed), a post-treatment variable:
+if the offer changed who stayed enrolled, the complete-case comparison is no longer a randomized comparison.
+Three checks, from weakest to strongest assumptions removed:
+
+1. **Attrition check:** treat R_i itself as an outcome. Is tau_hat_strat on R near 0?
+2. **IPW under MAR:** assume R is independent of Y given (W, B, X); reweight observed units by 1 / P_hat(R = 1 | W, B, X).
+3. **Lee bounds:** no MAR; assume monotonicity (the offer never makes a student drop out who would otherwise stay).
+   Bounds the effect for the always-observed principal stratum (students enrolled under either assignment).
+
+## Load and helpers
+
+```{r load}
+ok <- readRDS("data/clean/ok_clean.rds")
+dir.create("figures", showWarnings = FALSE); dir.create("tables", showWarnings = FALSE)
+
+ok$gpaprev_miss <- as.integer(is.na(ok$s_gpapreviousyear))
+ok$gpaprev_imp  <- ifelse(is.na(ok$s_gpapreviousyear), 0, ok$s_gpapreviousyear)
+covs <- c("s_hsgrade3", "s_age", "s_mtongue_english",
+          "s_mothergraddegree", "s_mothercolldegree", "s_motherhsdegree", "s_mothereducmiss",
+          "s_fathergraddegree", "s_fathercolldegree", "s_fatherhsdegree", "s_fathereducmiss",
+          "s_test1correct", "s_test2correct", "gpaprev_imp", "gpaprev_miss")
+
+estimands <- data.frame(
+  id = c("E1", "E2", "E3", "E4"),
+  outcome = c("gpa2008", "gradeover702008", "gpa2009", "gradeover702009"),
+  label = c("GPA, 2008-09", "Courses 70+, 2008-09", "GPA, fall 2009", "Courses 70+, fall 2009"))
+
+# tau_hat_strat with optional unit weights (weights = 1 gives the usual estimator)
+strat_est_w <- function(y, w, s, wt = rep(1, length(y))) {
+  keep <- !is.na(y); y <- y[keep]; w <- w[keep]; s <- droplevels(s[keep]); wt <- wt[keep]
+  taus <- sapply(levels(s), function(j) {
+    i1 <- s == j & w == 1; i0 <- s == j & w == 0
+    weighted.mean(y[i1], wt[i1]) - weighted.mean(y[i0], wt[i0])
+  })
+  q <- as.vector(table(s)) / length(s)
+  sum(q * taus)
+}
+```
+
+## [Methods] 1. Attrition check: does the offer change who has an outcome?
+
+```{r attrition}
+set.seed(24630)
+strat_se <- function(y, w, s) {   # Neyman SE, as in 03
+  st <- sapply(levels(s), function(j) {
+    y1 <- y[s == j & w == 1]; y0 <- y[s == j & w == 0]
+    c(n = length(y1) + length(y0), v = var(y1) / length(y1) + var(y0) / length(y0))
+  })
+  q <- st["n", ] / sum(st["n", ]); sqrt(sum(q^2 * st["v", ]))
+}
+attr_tab <- do.call(rbind, lapply(c("gpa2008", "gpa2009"), function(v) {
+  R <- as.integer(!is.na(ok[[v]]))
+  rows <- list(All = rep(TRUE, nrow(ok)), "2nd-years" = ok$s_first_year == 0)
+  do.call(rbind, lapply(names(rows), function(g) {
+    k <- rows[[g]]; s <- droplevels(ok$s_group_quart[k])
+    data.frame(period = v, group = g,
+               obs_rate_treated = mean(R[k][ok$T[k] == 1]), obs_rate_control = mean(R[k][ok$T[k] == 0]),
+               tau_hat_strat_R = strat_est_w(R[k], ok$T[k], s), se = strat_se(R[k], ok$T[k], s))
+  }))
+}))
+attr_tab[, 3:6] <- round(attr_tab[, 3:6], 3); attr_tab
+```
+
+If tau_hat_strat on R is close to 0 (within about 2 SE), differential attrition is small and complete-case results are a reasonable approximation.
+
+## [Methods] 2. IPW under missing at random (MAR)
+
+Fit P(R = 1 | W, B, X) by logistic regression; weight each observed unit by 1 / P_hat; recompute tau_hat_strat.
+SE: stratified bootstrap (resample within stratum x arm, keeping N_t,j fixed, refit the model each time).
+
+```{r ipw}
+ipw_est <- function(d, v) {
+  d$R <- as.integer(!is.na(d[[v]]))
+  fit <- glm(reformulate(c("T", "s_group_quart", covs), response = "R"), data = d, family = binomial)
+  p <- pmax(fitted(fit), 0.02)   # guard against extreme weights
+  strat_est_w(d[[v]], d$T, d$s_group_quart, 1 / p)
+}
+boot_se <- function(v, B = 300) {
+  cells <- split(seq_len(nrow(ok)), interaction(ok$s_group_quart, ok$T, drop = TRUE))
+  sd(replicate(B, {
+    idx <- unlist(lapply(cells, function(ix) ix[sample.int(length(ix), replace = TRUE)]))
+    ipw_est(ok[idx, ], v)
+  }))
+}
+set.seed(24630)
+ipw_tab <- do.call(rbind, lapply(seq_len(nrow(estimands)), function(i) {
+  v <- estimands$outcome[i]
+  est <- ipw_est(ok, v); se <- boot_se(v)
+  data.frame(id = estimands$id[i], method = "IPW (MAR)", estimate = est, lower = est - 1.96 * se, upper = est + 1.96 * se)
+}))
+ipw_tab
+```
+
+## [Methods] 3. Lee bounds (monotonicity, no MAR)
+
+Within each stratum j: if the observed rate is higher in arm a, trim the top (or bottom) share
+(p_a - p_b) / p_a of arm a's observed outcomes so both arms represent the same always-observed students.
+Trimming the top gives the lower bound, trimming the bottom gives the upper bound. Combine strata with q_j weights.
+
+```{r lee}
+trim_mean <- function(y, share, from) {   # drop `share` of y from the top or bottom
+  y <- sort(y); k <- round(share * length(y))
+  if (k == 0) return(mean(y))
+  if (from == "top") mean(y[1:(length(y) - k)]) else mean(y[(k + 1):length(y)])
+}
+lee_bounds <- function(y, w, s) {
+  b <- sapply(levels(s), function(j) {
+    y1 <- y[s == j & w == 1]; y0 <- y[s == j & w == 0]
+    p1 <- mean(!is.na(y1)); p0 <- mean(!is.na(y0)); y1 <- y1[!is.na(y1)]; y0 <- y0[!is.na(y0)]
+    if (p1 >= p0) { sh <- (p1 - p0) / p1
+      c(lo = trim_mean(y1, sh, "top") - mean(y0), hi = trim_mean(y1, sh, "bottom") - mean(y0))
+    } else { sh <- (p0 - p1) / p0
+      c(lo = mean(y1) - trim_mean(y0, sh, "bottom"), hi = mean(y1) - trim_mean(y0, sh, "top")) }
+  })
+  q <- as.vector(table(s)) / length(s)
+  c(lower = sum(q * b["lo", ]), upper = sum(q * b["hi", ]))
+}
+lee_tab <- do.call(rbind, lapply(seq_len(nrow(estimands)), function(i) {
+  lb <- lee_bounds(ok[[estimands$outcome[i]]], ok$T, ok$s_group_quart)
+  data.frame(id = estimands$id[i], method = "Lee bounds", estimate = NA, lower = lb["lower"], upper = lb["upper"])
+}))
+lee_tab
+```
+
+## [Results] Sensitivity table: complete case vs IPW vs Lee bounds
+
+```{r table}
+cc <- read.csv("tables/main_results.csv")
+cc_tab <- data.frame(id = cc$id, method = "Complete case", estimate = cc$estimate, lower = cc$lower, upper = cc$upper)
+sens <- rbind(cc_tab, ipw_tab, lee_tab)
+sens <- merge(estimands[, c("id", "label")], sens, by = "id")
+sens <- sens[order(sens$id, match(sens$method, c("Complete case", "IPW (MAR)", "Lee bounds"))), ]
+rownames(sens) <- NULL
+out <- sens; out[, 4:6] <- round(out[, 4:6], 3); out
+write.csv(out, "tables/missing_sensitivity.csv", row.names = FALSE)
+```
+
+## [Results] Key subgroup: 2nd-years, E2 (the only FRT p < 0.05 in 04)
+
+```{r e2_second}
+k <- ok$s_first_year == 0; s2 <- droplevels(ok$s_group_quart[k])
+d2 <- ok[k, ]; d2$s_group_quart <- s2
+c(complete_case = strat_est_w(d2$gradeover702008, d2$T, s2),
+  ipw = ipw_est(d2, "gradeover702008"),
+  lee_bounds(d2$gradeover702008, d2$T, s2))
+```
+
+## [Results] Sensitivity figure (slide-ready)
+
+```{r fig, fig.width=10, fig.height=4.5}
+plot_sens <- function() {
+  par(mfrow = c(1, 4), mar = c(7, 4, 3, 1))
+  cols <- c("Complete case" = "black", "IPW (MAR)" = "steelblue", "Lee bounds" = "darkorange")
+  for (k in estimands$id) {
+    r <- sens[sens$id == k, ]; x <- 1:3
+    plot(x, ifelse(is.na(r$estimate), NA, r$estimate), xlim = c(0.5, 3.5),
+         ylim = range(c(r$lower, r$upper, 0)) + c(-0.05, 0.05) * diff(range(c(r$lower, r$upper, 0))),
+         pch = 19, col = cols[r$method], xaxt = "n", xlab = "", ylab = "Effect of offer",
+         main = estimands$label[estimands$id == k])
+    segments(x, r$lower, x, r$upper, lwd = c(2, 2, 6), col = cols[r$method])
+    abline(h = 0, lty = 2, col = "grey50")
+    axis(1, at = x, labels = c("Complete\ncase", "IPW\n(MAR)", "Lee\nbounds"), padj = 0.5, cex.axis = 0.9)
+  }
+}
+plot_sens()
+png("figures/missing_sensitivity.png", width = 10, height = 4.5, units = "in", res = 300); plot_sens(); dev.off()
+```

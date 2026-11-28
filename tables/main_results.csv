@@ -1,0 +1,5 @@
+"id","outcome","label","period","tau_hat_pool","estimate","se","lower","upper","n","fisher_p"
+"E1","gpa2008","GPA","2008-09 (incentives on)",0.064,0.017,0.043,-0.067,0.102,1203,0.679
+"E2","gradeover702008","Courses graded >= 70","2008-09 (incentives on)",0.362,0.228,0.164,-0.093,0.549,1203,0.164
+"E3","gpa2009","GPA","Fall 2009 (incentives off)",0.038,0.04,0.049,-0.055,0.136,1103,0.417
+"E4","gradeover702009","Courses graded >= 70","Fall 2009 (incentives off)",0.123,0.134,0.095,-0.052,0.32,1103,0.163
