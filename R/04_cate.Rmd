@@ -96,7 +96,7 @@ yr_diff <- do.call(rbind, lapply(estimands$id, function(k) {
 yr_diff[, -1] <- round(yr_diff[, -1], 3); yr_diff
 ```
 
-## [Results] CATE forest plot (slide-ready)
+## [Results] CATE forest plot (slides)
 
 ```{r forest, fig.width=10, fig.height=6}
 plot_forest <- function() {

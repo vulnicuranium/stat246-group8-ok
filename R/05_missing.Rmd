@@ -157,7 +157,7 @@ c(complete_case = strat_est_w(d2$gradeover702008, d2$T, s2),
   lee_bounds(d2$gradeover702008, d2$T, s2))
 ```
 
-## [Results] Sensitivity figure (slide-ready)
+## [Results] Sensitivity figure (slides)
 
 ```{r fig, fig.width=10, fig.height=4.5}
 plot_sens <- function() {

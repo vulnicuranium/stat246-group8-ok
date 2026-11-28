@@ -120,7 +120,7 @@ reg$reg_estimate <- round(reg$reg_estimate, 3); reg$reg_se <- round(reg$reg_se, 
 merge(res_print[, c("id", "estimate", "se")], reg, by = "id")
 ```
 
-## [Results] Main figure (slide-ready)
+## [Results] Main figure (slides)
 
 ```{r mainfig, fig.width=8, fig.height=4}
 plot_main <- function() {
@@ -142,7 +142,7 @@ plot_main()
 png("figures/main_effects.png", width = 8, height = 4, units = "in", res = 300); plot_main(); dev.off()
 ```
 
-## [Methods] Fisher null distribution (slide-ready)
+## [Methods] Fisher null distribution (slides)
 
 ```{r fisherfig, fig.width=6, fig.height=4}
 plot_null <- function(id = "E2") {

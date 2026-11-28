@@ -25,10 +25,10 @@ covariates <- c("s_hsgrade3", "s_age", "s_mtongue_english",
 
 ## Helper: stratified estimator applied to a covariate
 
-This is a stratified randomized experiment (SRE): complete randomization inside each stratum j = 1..16,
-with N_t,j = 25 treated in each. Within stratum j: tau_hat_j = Xbar_t,j - Xbar_c,j. Combine with q_j = N_j / N:
-tau_hat_strat = sum_j q_j tau_hat_j. For a pre-treatment covariate the true value is 0, so this measures chance imbalance.
-Missing values are dropped; strata where one arm has no observed values are skipped
+This is a stratified randomized experiment (SRE): complete randomization inside each stratum j = 1..16, with N_t,j = 25 treated in each. Within stratum j: tau_hat_j = Xbar_t,j - Xbar_c,j. Combine with q_j = N_j / N: tau_hat_strat = sum_j q_j tau_hat_j. For a pre-treatment covariate the true value is 0, so this measures chance imbalance.
+
+Missing values are dropped.
+Strata where one arm has no observed values are skipped
 (this matters only for `s_gpapreviousyear`, which exists for second-years only).
 
 ```{r helper}
@@ -78,7 +78,7 @@ The treated fraction e_j = N_t,j / N_j ranges from about 0.22 (first-year women)
 so men are 50% of the treated but 28% of the controls. Unconfoundedness holds only conditionally on B_i,
 so tau_hat_pool mixes the effect with stratum differences (Simpson's paradox); compare within strata instead.
 
-## Love plot (slide-ready)
+## Love plot (Result)
 
 ```{r loveplot, fig.width=7, fig.height=5}
 make_plot <- function() {
