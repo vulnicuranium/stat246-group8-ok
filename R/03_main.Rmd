@@ -95,10 +95,18 @@ res_print
 write.csv(res_print, "tables/main_results.csv", row.names = FALSE)
 ```
 
-## [Methods] Robustness: regression adjustment with stratum fixed effects + covariates
+## [Methods] Robustness: regression adjustment with strata + covariates
 
-OLS of Y^obs on W, stratum indicators and pre-treatment X, with HC2 (Eicker-Huber-White) SEs.
-Should be close to tau_hat_strat (fixed-effects regression weights strata by precision, not q_j).
+Two specifications, both with the same 15 pre-treatment covariates and HC2 SEs:
+
+1. **Interacted (main robustness check).** Center the stratum indicators and covariates on the
+   analysis sample and interact them with W (Lecture 6; HOMEFOOD example). The coefficient on W
+   then targets the same SATE as tau_hat_strat, with q_j = N_j / N stratum weights, and covariates
+   only add precision. Without covariates this reproduces tau_hat_strat exactly (Lecture 7, slide 28).
+2. **Additive (original paper's specification, for comparison).** W + stratum indicators + X.
+   Lecture 7, slide 29: this weights stratum j by N_j e_j (1 - e_j), so it targets the SATE only
+   if effects are the same in every stratum.
+
 Includes father's grad degree (the one covariate with |SMD| slightly above 0.1).
 
 ```{r regression}
@@ -109,15 +117,48 @@ covs <- c("s_hsgrade3", "s_age", "s_mtongue_english",
           "s_fathergraddegree", "s_fathercolldegree", "s_fatherhsdegree", "s_fathereducmiss",
           "s_test1correct", "s_test2correct", "gpaprev_imp", "gpaprev_miss")
 has_sandwich <- requireNamespace("sandwich", quietly = TRUE)
-reg <- do.call(rbind, lapply(seq_len(nrow(estimands)), function(i) {
-  f   <- reformulate(c("T", "s_group_quart", covs), response = estimands$outcome[i])
-  fit <- lm(f, data = ok)
-  V   <- if (has_sandwich) sandwich::vcovHC(fit, type = "HC2") else vcov(fit)
-  data.frame(id = estimands$id[i], reg_estimate = coef(fit)["T"], reg_se = sqrt(V["T", "T"]))
-}))
 if (!has_sandwich) message("install.packages('sandwich') for HC2 robust SEs; showing classical SEs")
-reg$reg_estimate <- round(reg$reg_estimate, 3); reg$reg_se <- round(reg$reg_se, 3)
-merge(res_print[, c("id", "estimate", "se")], reg, by = "id")
+hc2 <- function(fit) if (has_sandwich) sandwich::vcovHC(fit, type = "HC2") else vcov(fit)
+
+# Centered design matrix of stratum indicators (+ optional covariates) on the analysis sample
+centered_X <- function(d, with_covs = TRUE) {
+  X <- model.matrix(~ s_group_quart, data = d)[, -1, drop = FALSE]
+  if (with_covs) X <- cbind(X, as.matrix(d[, covs]))
+  X <- scale(X, center = TRUE, scale = FALSE)
+  X[, apply(X, 2, var) > 0, drop = FALSE]        # drop columns constant in this sample
+}
+
+reg_fit <- function(y_name, type) {
+  d <- ok[!is.na(ok[[y_name]]), ]
+  y <- d[[y_name]]; w <- d$T
+  fit <- switch(type,
+    interacted_nocov = { X <- centered_X(d, FALSE); lm(y ~ w * X) },
+    interacted       = { X <- centered_X(d, TRUE);  lm(y ~ w * X) },
+    additive         = lm(reformulate(c("T", "s_group_quart", covs), response = y_name), data = d))
+  term <- if (type == "additive") "T" else "w"
+  c(estimate = unname(coef(fit)[term]), se = sqrt(hc2(fit)[term, term]))
+}
+
+reg <- do.call(rbind, lapply(seq_len(nrow(estimands)), function(i) {
+  y  <- estimands$outcome[i]
+  ic <- reg_fit(y, "interacted"); ad <- reg_fit(y, "additive"); nc <- reg_fit(y, "interacted_nocov")
+  data.frame(id = estimands$id[i],
+             strat_estimate = res$estimate[i], strat_se = res$se[i],
+             interacted_nocov_estimate = nc["estimate"],
+             interacted_estimate = ic["estimate"], interacted_se = ic["se"],
+             interacted_p = 2 * pnorm(-abs(ic["estimate"] / ic["se"])),
+             additive_estimate = ad["estimate"], additive_se = ad["se"],
+             additive_p = 2 * pnorm(-abs(ad["estimate"] / ad["se"])))
+}))
+
+# Check: the interacted regression without covariates must reproduce tau_hat_strat exactly
+stopifnot(isTRUE(all.equal(reg$interacted_nocov_estimate, reg$strat_estimate, tolerance = 1e-8)))
+
+reg_print <- reg[, names(reg) != "interacted_nocov_estimate"]
+num <- sapply(reg_print, is.numeric); reg_print[num] <- round(reg_print[num], 3)
+rownames(reg_print) <- NULL
+reg_print
+write.csv(reg_print, "tables/regression_results.csv", row.names = FALSE)
 ```
 
 ## [Results] Main figure (slides)
@@ -158,4 +199,3 @@ plot_null <- function(id = "E2") {
 plot_null("E2")
 png("figures/fisher_null_E2.png", width = 6, height = 4, units = "in", res = 300); plot_null("E2"); dev.off()
 ```
-
