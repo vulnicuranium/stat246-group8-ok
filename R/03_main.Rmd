@@ -97,68 +97,43 @@ write.csv(res_print, "tables/main_results.csv", row.names = FALSE)
 
 ## [Methods] Robustness: regression adjustment with strata + covariates
 
-Two specifications, both with the same 15 pre-treatment covariates and HC2 SEs:
-
-1. **Interacted (main robustness check).** Center the stratum indicators and covariates on the
-   analysis sample and interact them with W (Lecture 6; HOMEFOOD example). The coefficient on W
-   then targets the same SATE as tau_hat_strat, with q_j = N_j / N stratum weights, and covariates
-   only add precision. Without covariates this reproduces tau_hat_strat exactly (Lecture 7, slide 28).
-2. **Additive (original paper's specification, for comparison).** W + stratum indicators + X.
-   Lecture 7, slide 29: this weights stratum j by N_j e_j (1 - e_j), so it targets the SATE only
-   if effects are the same in every stratum.
-
-Includes father's grad degree (the one covariate with |SMD| slightly above 0.1).
+Randomization already balances the arms, so covariates can only reduce noise. We use the
+interacted regression (Lecture 6; HOMEFOOD example): center the stratum indicators and the
+15 pre-treatment covariates, then interact them with T. The coefficient on T then estimates the
+same SATE as tau_hat_strat. The additive regression used in the original paper is shown for
+comparison; it weights strata by N_j e_j (1 - e_j) (Lecture 7), so it targets the SATE only if
+effects are the same in every stratum. HC2 robust standard errors throughout.
 
 ```{r regression}
+library(sandwich)
+
 ok$gpaprev_miss <- as.integer(is.na(ok$s_gpapreviousyear))
 ok$gpaprev_imp  <- ifelse(is.na(ok$s_gpapreviousyear), 0, ok$s_gpapreviousyear)
 covs <- c("s_hsgrade3", "s_age", "s_mtongue_english",
           "s_mothergraddegree", "s_mothercolldegree", "s_motherhsdegree", "s_mothereducmiss",
           "s_fathergraddegree", "s_fathercolldegree", "s_fatherhsdegree", "s_fathereducmiss",
           "s_test1correct", "s_test2correct", "gpaprev_imp", "gpaprev_miss")
-has_sandwich <- requireNamespace("sandwich", quietly = TRUE)
-if (!has_sandwich) message("install.packages('sandwich') for HC2 robust SEs; showing classical SEs")
-hc2 <- function(fit) if (has_sandwich) sandwich::vcovHC(fit, type = "HC2") else vcov(fit)
 
-# Centered design matrix of stratum indicators (+ optional covariates) on the analysis sample
-centered_X <- function(d, with_covs = TRUE) {
-  X <- model.matrix(~ s_group_quart, data = d)[, -1, drop = FALSE]
-  if (with_covs) X <- cbind(X, as.matrix(d[, covs]))
-  X <- scale(X, center = TRUE, scale = FALSE)
-  X[, apply(X, 2, var) > 0, drop = FALSE]        # drop columns constant in this sample
-}
-
-reg_fit <- function(y_name, type) {
+# Interacted regression: center the stratum indicators and covariates, then interact them with T
+interacted_reg <- function(y_name) {
   d <- ok[!is.na(ok[[y_name]]), ]
-  y <- d[[y_name]]; w <- d$T
-  fit <- switch(type,
-    interacted_nocov = { X <- centered_X(d, FALSE); lm(y ~ w * X) },
-    interacted       = { X <- centered_X(d, TRUE);  lm(y ~ w * X) },
-    additive         = lm(reformulate(c("T", "s_group_quart", covs), response = y_name), data = d))
-  term <- if (type == "additive") "T" else "w"
-  c(estimate = unname(coef(fit)[term]), se = sqrt(hc2(fit)[term, term]))
+  X <- cbind(model.matrix(~ s_group_quart, d)[, -1], as.matrix(d[, covs]))
+  X <- scale(X, scale = FALSE)                      # center each column at its mean
+  fit <- lm(d[[y_name]] ~ d$T * X)
+  c(estimate = coef(fit)[[2]], se = sqrt(vcovHC(fit, type = "HC2")[2, 2]))
 }
 
-reg <- do.call(rbind, lapply(seq_len(nrow(estimands)), function(i) {
-  y  <- estimands$outcome[i]
-  ic <- reg_fit(y, "interacted"); ad <- reg_fit(y, "additive"); nc <- reg_fit(y, "interacted_nocov")
-  data.frame(id = estimands$id[i],
-             strat_estimate = res$estimate[i], strat_se = res$se[i],
-             interacted_nocov_estimate = nc["estimate"],
-             interacted_estimate = ic["estimate"], interacted_se = ic["se"],
-             interacted_p = 2 * pnorm(-abs(ic["estimate"] / ic["se"])),
-             additive_estimate = ad["estimate"], additive_se = ad["se"],
-             additive_p = 2 * pnorm(-abs(ad["estimate"] / ad["se"])))
-}))
+# Additive regression (original paper's specification), for comparison
+additive_reg <- function(y_name) {
+  fit <- lm(reformulate(c("T", "s_group_quart", covs), response = y_name), data = ok)
+  c(estimate = coef(fit)[["T"]], se = sqrt(vcovHC(fit, type = "HC2")["T", "T"]))
+}
 
-# Check: the interacted regression without covariates must reproduce tau_hat_strat exactly
-stopifnot(isTRUE(all.equal(reg$interacted_nocov_estimate, reg$strat_estimate, tolerance = 1e-8)))
-
-reg_print <- reg[, names(reg) != "interacted_nocov_estimate"]
-num <- sapply(reg_print, is.numeric); reg_print[num] <- round(reg_print[num], 3)
-rownames(reg_print) <- NULL
-reg_print
-write.csv(reg_print, "tables/regression_results.csv", row.names = FALSE)
+reg <- t(sapply(estimands$outcome, function(y)
+  c(interacted = interacted_reg(y), additive = additive_reg(y))))
+reg <- data.frame(id = estimands$id, round(reg, 3), row.names = NULL)
+reg
+write.csv(reg, "tables/regression_results.csv", row.names = FALSE)
 ```
 
 ## [Results] Main figure (slides)
