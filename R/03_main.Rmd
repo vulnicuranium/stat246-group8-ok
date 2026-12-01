@@ -11,7 +11,8 @@ knitr::opts_knit$set(root.dir = normalizePath(".."))
 
 ```{r load}
 ok <- readRDS("data/clean/ok_clean.rds")
-dir.create("figures", showWarnings = FALSE); dir.create("tables", showWarnings = FALSE)
+dir.create("figures", showWarnings = FALSE)
+dir.create("tables", showWarnings = FALSE)
 
 estimands <- data.frame(
   id      = c("E1", "E2", "E3", "E4"),
@@ -38,7 +39,8 @@ Complete cases only here (missing outcomes handled in 04).
 strat_est <- function(y, w, s) {
   d <- data.frame(y, w, s)[!is.na(y), ]
   st <- do.call(rbind, lapply(split(d, d$s, drop = TRUE), function(g) {
-    y1 <- g$y[g$w == 1]; y0 <- g$y[g$w == 0]
+    y1 <- g$y[g$w == 1]
+    y0 <- g$y[g$w == 0]
     data.frame(n = nrow(g), tau = mean(y1) - mean(y0),
                v = var(y1) / length(y1) + var(y0) / length(y0))
   }))
@@ -59,17 +61,24 @@ N_t,j fixed) to get its randomization distribution. p-value = share with |statis
 # Fast version: only the treated-sum per stratum changes across permutations,
 # so each re-randomization is one order() call plus one rowsum().
 fisher_p <- function(y, w, s, B = 10000) {
-  keep <- !is.na(y); y <- y[keep]; w <- w[keep]; s <- droplevels(s[keep])
+  keep <- !is.na(y)
+  y <- y[keep]
+  w <- w[keep]
+  s <- droplevels(s[keep])
   obs  <- strat_est(y, w, s)["estimate"]
-  n_s  <- as.vector(table(s)); n1_s <- as.vector(tapply(w, s, sum)); n0_s <- n_s - n1_s
-  tot_s <- as.vector(rowsum(y, s)); wt <- n_s / sum(n_s)
+  n_s  <- as.vector(table(s))
+  n1_s <- as.vector(tapply(w, s, sum))
+  n0_s <- n_s - n1_s
+  tot_s <- as.vector(rowsum(y, s))
+  wt <- n_s / sum(n_s)
   sid  <- as.integer(s)
   # treated "slots": after sorting by stratum, the first n1_s units of each stratum are treated
   pos_in_s <- ave(seq_along(sid), sort(sid), FUN = seq_along)
   slot_w   <- as.integer(pos_in_s <= n1_s[sort(sid)])
   perm <- vapply(seq_len(B), function(b) {
     o <- order(sid, runif(length(sid)))     # random order within each stratum
-    wp <- integer(length(sid)); wp[o] <- slot_w
+    wp <- integer(length(sid))
+    wp[o] <- slot_w
     s1 <- as.vector(rowsum(y * wp, sid))
     sum(wt * (s1 / n1_s - (tot_s - s1) / n0_s))
   }, numeric(1))
@@ -90,7 +99,9 @@ res <- do.call(rbind, lapply(seq_len(nrow(estimands)), function(i) {
   naive <- mean(y[ok$T == 1], na.rm = TRUE) - mean(y[ok$T == 0], na.rm = TRUE)
   data.frame(estimands[i, ], tau_hat_pool = naive, t(e), fisher_p = fr$p)
 }))
-res_print <- res; num <- sapply(res_print, is.numeric); res_print[num] <- round(res_print[num], 3)
+res_print <- res
+num <- sapply(res_print, is.numeric)
+res_print[num] <- round(res_print[num], 3)
 res_print
 write.csv(res_print, "tables/main_results.csv", row.names = FALSE)
 ```
@@ -143,7 +154,8 @@ plot_main <- function() {
   par(mfrow = c(1, 2), mar = c(4, 4.5, 3, 1))
   for (lab in c("GPA", "Courses graded >= 70")) {
     r <- res[res$label == lab, ]
-    yl <- range(c(r$lower, r$upper, 0)); yl <- yl + c(-0.1, 0.35) * diff(yl)   # headroom for labels
+    yl <- range(c(r$lower, r$upper, 0))
+    yl <- yl + c(-0.1, 0.35) * diff(yl)   # headroom for labels
     plot(1:2, r$estimate, xlim = c(0.5, 2.5), ylim = yl, pch = 19, cex = 1.4, xaxt = "n",
          xlab = "", ylab = expression("ITT effect (SATE), " * hat(tau)[strat] * " with 95% CI"),
          main = if (lab == "GPA") "GPA" else "Courses graded 70+")
@@ -155,7 +167,9 @@ plot_main <- function() {
   }
 }
 plot_main()
-png("figures/main_effects.png", width = 8, height = 4, units = "in", res = 300); plot_main(); dev.off()
+png("figures/main_effects.png", width = 8, height = 4, units = "in", res = 300)
+plot_main()
+dev.off()
 ```
 
 ## [Methods] Fisher null distribution (slides)
@@ -172,5 +186,7 @@ plot_null <- function(id = "E2") {
          lwd = c(3, NA), col = c("firebrick", NA), bty = "n")
 }
 plot_null("E2")
-png("figures/fisher_null_E2.png", width = 6, height = 4, units = "in", res = 300); plot_null("E2"); dev.off()
+png("figures/fisher_null_E2.png", width = 6, height = 4, units = "in", res = 300)
+plot_null("E2")
+dev.off()
 ```

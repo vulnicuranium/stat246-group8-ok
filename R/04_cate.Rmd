@@ -23,24 +23,37 @@ ok$year <- factor(ifelse(ok$s_first_year == 1, "First-years", "Second-years"))
 strat_est <- function(y, w, s) {
   d <- data.frame(y, w, s)[!is.na(y), ]
   st <- do.call(rbind, lapply(split(d, d$s, drop = TRUE), function(g) {
-    y1 <- g$y[g$w == 1]; y0 <- g$y[g$w == 0]
+    y1 <- g$y[g$w == 1]
+    y0 <- g$y[g$w == 0]
     data.frame(n = nrow(g), tau = mean(y1) - mean(y0),
                v = var(y1) / length(y1) + var(y0) / length(y0))
   }))
-  wt <- st$n / sum(st$n); est <- sum(wt * st$tau); se <- sqrt(sum(wt^2 * st$v))
+  wt <- st$n / sum(st$n)
+  est <- sum(wt * st$tau)
+  se <- sqrt(sum(wt^2 * st$v))
   c(estimate = est, se = se, lower = est - 1.96 * se, upper = est + 1.96 * se, n = sum(st$n))
 }
 
 fisher_p <- function(y, w, s, B = 10000) {
-  keep <- !is.na(y); y <- y[keep]; w <- w[keep]; s <- droplevels(s[keep])
+  keep <- !is.na(y)
+  y <- y[keep]
+  w <- w[keep]
+  s <- droplevels(s[keep])
   obs  <- strat_est(y, w, s)["estimate"]
-  n_s  <- as.vector(table(s)); n1_s <- as.vector(tapply(w, s, sum)); n0_s <- n_s - n1_s
-  tot_s <- as.vector(rowsum(y, s)); wt <- n_s / sum(n_s); sid <- as.integer(s)
+  n_s  <- as.vector(table(s))
+  n1_s <- as.vector(tapply(w, s, sum))
+  n0_s <- n_s - n1_s
+  tot_s <- as.vector(rowsum(y, s))
+  wt <- n_s / sum(n_s)
+  sid <- as.integer(s)
   pos_in_s <- ave(seq_along(sid), sort(sid), FUN = seq_along)
   slot_w   <- as.integer(pos_in_s <= n1_s[sort(sid)])
   perm <- vapply(seq_len(B), function(b) {
-    o <- order(sid, runif(length(sid))); wp <- integer(length(sid)); wp[o] <- slot_w
-    s1 <- as.vector(rowsum(y * wp, sid)); sum(wt * (s1 / n1_s - (tot_s - s1) / n0_s))
+    o <- order(sid, runif(length(sid)))
+    wp <- integer(length(sid))
+    wp[o] <- slot_w
+    s1 <- as.vector(rowsum(y * wp, sid))
+    sum(wt * (s1 / n1_s - (tot_s - s1) / n0_s))
   }, numeric(1))
   mean(abs(perm) >= abs(obs) - 1e-12)
 }
@@ -64,7 +77,8 @@ groups <- list(
 cate <- do.call(rbind, lapply(seq_len(nrow(estimands)), function(i) {
   do.call(rbind, lapply(names(groups), function(g) {
     d <- ok[groups[[g]], ]
-    y <- d[[estimands$outcome[i]]]; s <- droplevels(d$s_group_quart)
+    y <- d[[estimands$outcome[i]]]
+    s <- droplevels(d$s_group_quart)
     e <- strat_est(y, d$T, s)
     data.frame(id = estimands$id[i], label = estimands$label[i], group = g, t(e),
                frt_p = fisher_p(y, d$T, s))
@@ -77,7 +91,9 @@ for (k in unique(cate$id)) {
   idx <- cate$id == k & cate$group %in% names(groups)[1:4]
   cate$holm_p[idx] <- p.adjust(cate$frt_p[idx], method = "holm")
 }
-out <- cate; num <- sapply(out, is.numeric); out[num] <- round(out[num], 3)
+out <- cate
+num <- sapply(out, is.numeric)
+out[num] <- round(out[num], 3)
 out
 write.csv(out, "tables/cate_results.csv", row.names = FALSE)
 ```
@@ -90,10 +106,12 @@ Two disjoint sets of strata are independent experiments, so the variance of the 
 yr_diff <- do.call(rbind, lapply(estimands$id, function(k) {
   a <- cate[cate$id == k & cate$group == "All 2nd-years", ]
   b <- cate[cate$id == k & cate$group == "All 1st-years", ]
-  d <- a$estimate - b$estimate; se <- sqrt(a$se^2 + b$se^2)
+  d <- a$estimate - b$estimate
+  se <- sqrt(a$se^2 + b$se^2)
   data.frame(id = k, diff_2nd_minus_1st = d, se = se, z = d / se, p = 2 * pnorm(-abs(d / se)))
 }))
-yr_diff[, -1] <- round(yr_diff[, -1], 3); yr_diff
+yr_diff[, -1] <- round(yr_diff[, -1], 3)
+yr_diff
 ```
 
 ## [Results] CATE forest plot (slides)
@@ -103,17 +121,22 @@ plot_forest <- function() {
   par(mfrow = c(2, 2), mar = c(4, 8.5, 2.5, 1), oma = c(0, 0, 2, 0))
   gl <- names(groups)
   for (k in estimands$id) {
-    r <- cate[cate$id == k, ]; r <- r[match(rev(gl), r$group), ]
-    yy <- seq_len(nrow(r)); col <- ifelse(r$group %in% gl[5:6], "steelblue", "black")
+    r <- cate[cate$id == k, ]
+    r <- r[match(rev(gl), r$group), ]
+    yy <- seq_len(nrow(r))
+    col <- ifelse(r$group %in% gl[5:6], "steelblue", "black")
     plot(r$estimate, yy, xlim = range(c(r$lower, r$upper, 0)), pch = 19, col = col, yaxt = "n",
          xlab = "CATE (offered - control), 95% CI", ylab = "", main = estimands$label[estimands$id == k])
     segments(r$lower, yy, r$upper, yy, lwd = 2, col = col)
-    abline(v = 0, lty = 2, col = "grey50"); abline(h = 2.5, col = "grey85")
+    abline(v = 0, lty = 2, col = "grey50")
+    abline(h = 2.5, col = "grey85")
     axis(2, at = yy, labels = r$group, las = 1, cex.axis = 0.85)
   }
   mtext(expression("Conditional average treatment effects of the OK offer, " * hat(tau)[strat] * " within group"),
         outer = TRUE, cex = 1)
 }
 plot_forest()
-png("figures/cate_forest.png", width = 10, height = 6, units = "in", res = 300); plot_forest(); dev.off()
+png("figures/cate_forest.png", width = 10, height = 6, units = "in", res = 300)
+plot_forest()
+dev.off()
 ```

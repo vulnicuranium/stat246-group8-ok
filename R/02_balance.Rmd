@@ -95,7 +95,8 @@ make_plot <- function() {
 }
 make_plot()
 png("figures/balance_loveplot.png", width = 7, height = 5, units = "in", res = 300)
-make_plot(); dev.off()
+make_plot()
+dev.off()
 ```
 
 ## FRT of overall covariate balance
