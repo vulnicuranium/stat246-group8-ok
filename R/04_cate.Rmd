@@ -85,12 +85,8 @@ cate <- do.call(rbind, lapply(seq_len(nrow(estimands)), function(i) {
   }))
 }))
 
-# Multiple testing: Holm adjustment across the 4 sex x year groups, within each estimand
-cate$holm_p <- NA
-for (k in unique(cate$id)) {
-  idx <- cate$id == k & cate$group %in% names(groups)[1:4]
-  cate$holm_p[idx] <- p.adjust(cate$frt_p[idx], method = "holm")
-}
+# Multiple testing: Holm adjustment across all 24 subgroup tests (6 groups x 4 estimands)
+cate$holm_p <- p.adjust(cate$frt_p, method = "holm")
 out <- cate
 num <- sapply(out, is.numeric)
 out[num] <- round(out[num], 3)
