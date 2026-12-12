@@ -1,0 +1,113 @@
+---
+title: "06 Appendix analyses: high-school quartiles (exploratory) and Fisher confidence intervals"
+output: html_notebook
+---
+
+```{r setup, include=FALSE}
+knitr::opts_knit$set(root.dir = normalizePath(".."))
+```
+
+## Load and helpers
+
+Same stratified estimator and Fisher randomization test as 03 and 04.
+
+```{r load}
+ok <- readRDS("data/clean/ok_clean.rds")
+dir.create("tables", showWarnings = FALSE)
+
+strat_est <- function(y, w, s) {
+  d <- data.frame(y, w, s)[!is.na(y), ]
+  st <- do.call(rbind, lapply(split(d, d$s, drop = TRUE), function(g) {
+    y1 <- g$y[g$w == 1]
+    y0 <- g$y[g$w == 0]
+    data.frame(n = nrow(g), tau = mean(y1) - mean(y0),
+               v = var(y1) / length(y1) + var(y0) / length(y0))
+  }))
+  wt <- st$n / sum(st$n)
+  est <- sum(wt * st$tau)
+  se <- sqrt(sum(wt^2 * st$v))
+  c(estimate = est, se = se, n = sum(st$n))
+}
+
+# Re-randomize W within strata B times (N_t,j fixed); one column per assignment
+rerandomize <- function(w, s, B) replicate(B, ave(w, s, FUN = sample))
+
+# Stratified estimate (no SE). w can be one assignment or a matrix with one assignment per
+# column; y can be a vector or a matrix of the same shape. Returns one estimate per column.
+tau_hat <- function(y, w, s) {
+  w <- as.matrix(w)
+  n1 <- rowsum(w, s)
+  n0 <- rowsum(1 - w, s)
+  colSums((n1 + n0) / nrow(w) * (rowsum(y * w, s) / n1 - rowsum(y * (1 - w), s) / n0))
+}
+
+fisher_p <- function(y, w, s, B = 10000) {
+  keep <- !is.na(y)
+  y <- y[keep]
+  w <- w[keep]
+  s <- droplevels(s[keep])
+  obs <- tau_hat(y, w, s)
+  perm <- tau_hat(y, rerandomize(w, s, B), s)
+  mean(abs(perm) >= abs(obs) - 1e-12)
+}
+```
+
+## [Results] Exploratory: effects by high-school grade quartile, 2008-09
+
+Not pre-specified. Each quartile combines its four strata (sex x year). These 8 tests are
+separate from the 24 subgroup tests in 04 and are not part of the Holm correction.
+
+```{r quartile}
+set.seed(24630)
+quart <- do.call(rbind, lapply(1:4, function(q) {
+  d <- ok[ok$s_quartile == q, ]
+  s <- droplevels(d$s_group_quart)
+  e2 <- strat_est(d$gradeover702008, d$T, s)
+  e1 <- strat_est(d$gpa2008, d$T, s)
+  data.frame(quartile = q, n = e2[["n"]],
+             E2_estimate = e2[["estimate"]], E2_se = e2[["se"]],
+             E2_fisher_p = fisher_p(d$gradeover702008, d$T, s),
+             E1_estimate = e1[["estimate"]],
+             E1_fisher_p = fisher_p(d$gpa2008, d$T, s))
+}))
+quart[, -(1:2)] <- round(quart[, -(1:2)], 3)
+quart
+write.csv(quart, "tables/quartile_results.csv", row.names = FALSE)
+```
+
+## [Results] Fisher confidence intervals for E2
+
+Invert the Fisher test. For each candidate effect tau0, test the sharp null
+H0: Y_i(1) - Y_i(0) = tau0 for every i. Under H0 the control outcome of every student is
+Y_i(0) = Y_i^obs - tau0 * W_i, so every assignment's outcomes are known. The 95% interval is
+the set of tau0 with p >= 0.05. Grid step 0.01; the same 5,000 re-randomizations for every tau0.
+
+```{r fisher_ci}
+fisher_ci <- function(y, w, s, grid = round(seq(-0.60, 1.60, by = 0.01), 2), B = 5000) {
+  keep <- !is.na(y)
+  y <- y[keep]
+  w <- w[keep]
+  s <- droplevels(s[keep])
+  W <- rerandomize(w, s, B)
+  obs <- tau_hat(y, w, s)
+  p <- sapply(grid, function(tau0) {
+    y0 <- y - tau0 * w                                   # Y_i(0) under H0
+    perm <- tau_hat(y0 + tau0 * W, W, s)                 # outcomes under each assignment
+    mean(abs(perm - tau0) >= abs(obs - tau0) - 1e-12)
+  })
+  list(ci = range(grid[p >= 0.05]), p = setNames(round(p, 3), format(grid, nsmall = 2)))
+}
+
+set.seed(24630)
+all_ci <- fisher_ci(ok$gradeover702008, ok$T, ok$s_group_quart)
+second <- ok$s_first_year == 0
+sec_ci <- fisher_ci(ok$gradeover702008[second], ok$T[second], ok$s_group_quart[second])
+
+ci_tab <- data.frame(group = c("All students", "2nd-years"),
+                     lower = c(all_ci$ci[1], sec_ci$ci[1]), upper = c(all_ci$ci[2], sec_ci$ci[2]))
+ci_tab
+write.csv(ci_tab, "tables/fisher_ci.csv", row.names = FALSE)
+
+# p-values near the ends of the overall interval (the p-value crosses 0.05 gradually)
+all_ci$p[c("-0.10", "-0.09", "-0.05", " 0.50", " 0.55", " 0.56")]
+```
